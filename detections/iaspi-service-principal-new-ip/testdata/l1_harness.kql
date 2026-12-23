@@ -1,0 +1,69 @@
+// L1 Test Harness - IASPI Service Principal New IP
+// Run on ADX free cluster: https://dataexplorer.azure.com/clusters/help
+
+let BaselineWindow = 7d;
+let DetectionWindow = 1h;
+let Now = datetime(2024-12-08T12:00:00Z); // Simulated "now"
+// Baseline data: 7 days of normal SPN sign-ins
+let BaselineData = datatable(
+    Timestamp: datetime,
+    ServicePrincipalId: string,
+    ServicePrincipalName: string,
+    IPAddress: string,
+    Country: string,
+    ResourceDisplayName: string,
+    ErrorCode: int
+) [
+    // SPN-A: stable IP over baseline period
+    datetime(2024-12-01T08:00:00Z), "spn-aaa", "prod-api-service", "203.0.113.10", "GB", "Microsoft Graph", 0,
+    datetime(2024-12-02T08:00:00Z), "spn-aaa", "prod-api-service", "203.0.113.10", "GB", "Microsoft Graph", 0,
+    datetime(2024-12-03T08:00:00Z), "spn-aaa", "prod-api-service", "203.0.113.10", "GB", "Microsoft Graph", 0,
+    datetime(2024-12-04T08:00:00Z), "spn-aaa", "prod-api-service", "203.0.113.10", "GB", "Microsoft Graph", 0,
+    datetime(2024-12-05T08:00:00Z), "spn-aaa", "prod-api-service", "203.0.113.10", "GB", "Microsoft Graph", 0,
+    datetime(2024-12-06T08:00:00Z), "spn-aaa", "prod-api-service", "203.0.113.10", "GB", "Microsoft Graph", 0,
+    datetime(2024-12-07T08:00:00Z), "spn-aaa", "prod-api-service", "203.0.113.10", "GB", "Microsoft Graph", 0,
+    // SPN-B: two known IPs (primary + DR)
+    datetime(2024-12-01T08:00:00Z), "spn-bbb", "ci-runner", "203.0.113.20", "US", "Azure DevOps", 0,
+    datetime(2024-12-04T08:00:00Z), "spn-bbb", "ci-runner", "203.0.113.21", "US", "Azure DevOps", 0
+];
+// Detection window data
+let RecentData = datatable(
+    Timestamp: datetime,
+    ServicePrincipalId: string,
+    ServicePrincipalName: string,
+    IPAddress: string,
+    Country: string,
+    ResourceDisplayName: string,
+    ErrorCode: int
+) [
+    // TRUE POSITIVE: SPN-A from new IP
+    datetime(2024-12-08T11:30:00Z), "spn-aaa", "prod-api-service", "203.0.113.99", "RU", "Microsoft Graph", 0,
+
+    // TRUE NEGATIVE: SPN-A from known IP
+    datetime(2024-12-08T11:35:00Z), "spn-aaa", "prod-api-service", "203.0.113.10", "GB", "Microsoft Graph", 0,
+
+    // TRUE NEGATIVE: SPN-B from known secondary IP
+    datetime(2024-12-08T11:40:00Z), "spn-bbb", "ci-runner", "203.0.113.21", "US", "Azure DevOps", 0,
+
+    // TRUE POSITIVE: Brand new SPN with no baseline
+    datetime(2024-12-08T11:45:00Z), "spn-ccc", "unknown-new-spn", "203.0.113.80", "CN", "Microsoft Graph", 0
+];
+// Build baseline
+let BaselineIPs = BaselineData
+| summarize KnownIPs = make_set(IPAddress) by ServicePrincipalId, ServicePrincipalName;
+// Run detection
+RecentData
+| join kind=leftouter BaselineIPs on ServicePrincipalId
+| where not(IPAddress in (KnownIPs)) or isnull(KnownIPs)
+| project
+    Timestamp,
+    ServicePrincipalId,
+    ServicePrincipalName,
+    IPAddress,
+    Country,
+    ResourceDisplayName,
+    KnownIPs,
+    IsNewPrincipal = isnull(KnownIPs)
+// Expected: 2 rows
+// 1. spn-aaa from 203.0.113.99 (RU) - known SPN, new IP
+// 2. spn-ccc from 203.0.113.80 (CN) - brand new SPN, no baseline

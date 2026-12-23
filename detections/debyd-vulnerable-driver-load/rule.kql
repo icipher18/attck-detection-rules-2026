@@ -1,0 +1,39 @@
+// DEBYD - Vulnerable/Unsigned Driver Load via sc.exe from Non-Standard Path
+// MITRE ATT&CK: T1068 (Exploitation for Privilege Escalation), T1562.001 (Impair Defenses: Disable or Modify Tools)
+// Tables: DeviceProcessEvents, DeviceFileEvents
+// Severity: High
+// Status: L1 - Validated on synthetic data
+//
+// Hypothesis: BYOVD (Bring Your Own Vulnerable Driver) attacks use sc.exe to
+// load a kernel driver from a non-standard path (not System32\drivers).
+// Legitimate driver installs almost always go through Windows Update or
+// vendor installers that place drivers in the standard path.
+//
+// Limitations: Does not check driver signing status (requires DeviceFileEvents
+// join for certificate info). Attackers using alternative loading methods
+// (direct registry manipulation, NtLoadDriver) will evade this rule.
+
+let NonStandardPaths = dynamic([
+    "\\Users\\", "\\Temp\\", "\\Downloads\\", "\\Desktop\\",
+    "\\AppData\\", "\\ProgramData\\", "\\Public\\"
+]);
+DeviceProcessEvents
+| where Timestamp > ago(1h)
+| where FileName =~ "sc.exe"
+| where ProcessCommandLine has "create" and ProcessCommandLine has "kernel"
+| where ProcessCommandLine has_any (NonStandardPaths)
+| project
+    Timestamp,
+    DeviceId,
+    DeviceName,
+    AccountName,
+    AccountDomain,
+    ProcessCommandLine,
+    InitiatingProcessFileName,
+    InitiatingProcessCommandLine,
+    FolderPath
+| extend
+    AlertSeverity = "High",
+    MitreTechnique = "T1068,T1562.001",
+    MitreTactic = "PrivilegeEscalation,DefenseEvasion",
+    DetectionName = "DEBYD - Vulnerable Driver Load via sc.exe"

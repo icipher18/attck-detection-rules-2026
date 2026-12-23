@@ -1,0 +1,31 @@
+title: Impacket Loopback ADMIN$ Output File
+id: a1b2c3d4-1001-4000-8000-000000000001
+status: test
+level: high
+description: |
+    Detects Impacket-style remote execution tools (wmiexec, smbexec, atexec)
+    that write command output to the default loopback ADMIN$ share path
+    \\127.0.0.1\ADMIN$\__<timestamp>. This pattern is distinctive to
+    Impacket's default configuration and rarely seen in legitimate operations.
+author: Ishaan Srivastava
+date: 2024/12/23
+modified: 2024/12/23
+references:
+    - https://github.com/fortra/impacket
+    - https://attack.mitre.org/techniques/T1047/
+    - https://attack.mitre.org/techniques/T1021/002/
+tags:
+    - attack.execution
+    - attack.lateral_movement
+    - attack.t1047
+    - attack.t1021.002
+logsource:
+    category: process_creation
+    product: windows
+detection:
+    selection:
+        CommandLine|re: '(?i)\\\\127\.0\.0\.1\\(ADMIN|[A-Z])\$\\__'
+    condition: selection
+falsepositives:
+    - Custom administrative scripts that intentionally write to loopback ADMIN$ (unlikely)
+    - Penetration testing tools using Impacket in authorised engagements

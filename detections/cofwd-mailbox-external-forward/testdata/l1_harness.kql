@@ -1,0 +1,58 @@
+// L1 Test Harness - COFWD External Forwarding Without Local Copy
+// Run on ADX free cluster: https://dataexplorer.azure.com/clusters/help
+
+let InternalDomains = dynamic(["example.com", "example.org"]);
+let TestData = datatable(
+    Timestamp: datetime,
+    AccountObjectId: string,
+    AccountDisplayName: string,
+    ActionType: string,
+    RawEventData: string,
+    IPAddress: string,
+    UserAgent: string
+) [
+    // TRUE POSITIVE: External forward, no local copy
+    datetime(2024-12-01T10:00:00Z), "user-001", "Alice Smith", "Set-Mailbox",
+    '{"ForwardingSmtpAddress":"smtp:attacker@evil-domain.com","DeliverToMailboxAndForward":"false"}',
+    "203.0.113.10", "Mozilla/5.0",
+
+    // TRUE POSITIVE: Inbox rule redirect to external
+    datetime(2024-12-01T10:05:00Z), "user-002", "Bob Jones", "New-InboxRule",
+    '{"RedirectTo":"exfil@suspicious-mail.net","DeliverToMailboxAndForward":"false"}',
+    "203.0.113.20", "Mozilla/5.0",
+
+    // TRUE NEGATIVE: Internal forwarding
+    datetime(2024-12-01T10:10:00Z), "user-003", "Carol Davis", "Set-Mailbox",
+    '{"ForwardingSmtpAddress":"smtp:shared@example.com","DeliverToMailboxAndForward":"false"}',
+    "10.0.0.5", "Outlook/16.0",
+
+    // TRUE NEGATIVE: External but with local copy kept
+    datetime(2024-12-01T10:15:00Z), "user-004", "Dan Wilson", "Set-Mailbox",
+    '{"ForwardingSmtpAddress":"smtp:personal@gmail.com","DeliverToMailboxAndForward":"true"}',
+    "10.0.0.6", "Outlook/16.0",
+
+    // TRUE NEGATIVE: No forwarding action
+    datetime(2024-12-01T10:20:00Z), "user-005", "Eve Brown", "Set-Mailbox",
+    '{"Language":"en-GB","TimeZone":"GMT Standard Time"}',
+    "10.0.0.7", "Outlook/16.0"
+];
+// Run detection logic
+TestData
+| where ActionType in ("Set-Mailbox", "New-InboxRule", "Set-InboxRule")
+| where RawEventData has "ForwardTo" or RawEventData has "ForwardingSmtpAddress" or RawEventData has "RedirectTo"
+| extend
+    ForwardTarget = extract(@"(?i)(ForwardTo|ForwardingSmtpAddress|RedirectTo)[:\s""]*([^"";\s,]+@[^"";\s,]+)", 2, tostring(RawEventData)),
+    DeliverToMailboxAndForward = tobool(extract(@"DeliverToMailboxAndForward[:\s""]*(\w+)", 1, tostring(RawEventData)))
+| where isnotempty(ForwardTarget)
+| extend ForwardDomain = tostring(split(ForwardTarget, "@")[1])
+| where not(ForwardDomain in~ (InternalDomains))
+| where DeliverToMailboxAndForward == false or isnull(DeliverToMailboxAndForward)
+| project
+    Timestamp,
+    AccountDisplayName,
+    ActionType,
+    ForwardTarget,
+    ForwardDomain,
+    DeliverToMailboxAndForward
+// Expected: 2 rows (user-001 attacker@evil-domain.com, user-002 exfil@suspicious-mail.net)
+// user-003 is internal, user-004 keeps local copy, user-005 has no forwarding

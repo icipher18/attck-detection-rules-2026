@@ -1,0 +1,38 @@
+title: CloudTrail - Access Key Created for Different User
+id: a1b2c3d4-2001-4000-8000-000000000001
+status: experimental
+description: >
+  Detects when an IAM user creates an access key for a different IAM user,
+  which may indicate credential planting for persistence. Legitimate key
+  creation is typically self-service or via automation roles.
+references:
+  - https://attack.mitre.org/techniques/T1098/001/
+  - https://docs.aws.amazon.com/IAM/latest/APIReference/API_CreateAccessKey.html
+author: Ishaan Srivastava
+date: 2024/12/08
+modified: 2024/12/08
+tags:
+  - attack.persistence
+  - attack.t1098.001
+  - cloud.aws
+logsource:
+  product: aws
+  service: cloudtrail
+detection:
+  selection:
+    eventName: CreateAccessKey
+    eventSource: iam.amazonaws.com
+  filter_self_service:
+    # Exclude cases where the caller creates a key for themselves
+    # In CloudTrail, requestParameters.userName != userIdentity.arn's username
+  condition: selection
+  # Note: The cross-user check requires post-processing logic.
+  # In raw CloudTrail JSON:
+  #   requestParameters.userName != extract(userIdentity.arn, username)
+  # Sigma cannot express this natively. Use this rule as a pre-filter
+  # and add the cross-user comparison in your SIEM pipeline.
+falsepositives:
+  - Automated provisioning systems creating keys for service accounts
+  - Administrators onboarding new team members
+  - CI/CD pipelines rotating keys for deployment users
+level: medium

@@ -1,0 +1,59 @@
+// IVCDT - Noisy Custom Detection Concentrated on Single Device
+// MITRE ATT&CK: T1068 (Exploitation for Privilege Escalation - probing boundaries)
+// Tables: AlertInfo, AlertEvidence
+// Severity: Medium
+// Status: L1 - Validated on synthetic data
+//
+// Hypothesis: When a custom detection rule fires an abnormally high number of
+// alerts on a single device within a short window, it may indicate an attacker
+// probing detection boundaries — deliberately triggering rules to map coverage
+// and find gaps. This is distinct from a legitimate noisy rule (which fires
+// across many devices evenly).
+//
+// Concentration on one device is the signal: a rule with 20 alerts across
+// 20 devices is noisy; a rule with 20 alerts on 1 device is suspicious.
+//
+// Limitations: Only flags custom detection rules (DetectionSource == "CustomDetection").
+// Built-in Microsoft detections are excluded to reduce noise. Requires tuning
+// the AlertThreshold and ConcentrationRatio for each environment.
+
+let LookbackWindow = 1h;
+let AlertThreshold = 10;         // Minimum alerts from a single rule to evaluate
+let ConcentrationRatio = 0.7;    // 70%+ alerts on one device = concentrated
+// Step 1: Aggregate alerts per custom detection rule
+let RuleStats = AlertInfo
+| where Timestamp > ago(LookbackWindow)
+| where DetectionSource == "CustomDetection"
+| join kind=inner (
+    AlertEvidence
+    | where Timestamp > ago(LookbackWindow)
+    | where EntityType == "Machine"
+    | distinct AlertId, DeviceId, DeviceName
+) on AlertId
+| summarize
+    TotalAlerts = dcount(AlertId),
+    UniqueDevices = dcount(DeviceId),
+    AlertsByDevice = make_bag(pack(DeviceId, dcount(AlertId))),
+    TopDevice = arg_max(dcount(AlertId), DeviceId),
+    TopDeviceName = arg_max(dcount(AlertId), DeviceName),
+    SampleAlertIds = make_set(AlertId, 5)
+    by Title, DetectionSource;
+// Step 2: Flag concentrated rules
+RuleStats
+| where TotalAlerts >= AlertThreshold
+| extend TopDeviceAlerts = tolong(AlertsByDevice[TopDevice])
+| extend Concentration = round(todouble(TopDeviceAlerts) / todouble(TotalAlerts), 2)
+| where Concentration >= ConcentrationRatio
+| project
+    Title,
+    TotalAlerts,
+    UniqueDevices,
+    TopDevice,
+    TopDeviceName,
+    TopDeviceAlerts,
+    Concentration,
+    SampleAlertIds,
+    AlertSeverity = "Medium",
+    MitreTechnique = "T1068",
+    MitreTactic = "PrivilegeEscalation",
+    DetectionName = "IVCDT - Noisy Custom Detection Concentrated on Single Device"

@@ -1,0 +1,7 @@
+pytest>=7.0
+ruff>=0.1.0
+pySigma>=0.10.0
+pySigma-backend-kusto>=0.3.0
+pySigma-pipeline-microsoft365defender>=1.0.0
+gitleaks>=8.0.0; platform_system != "Windows"
+boto3>=1.28.0

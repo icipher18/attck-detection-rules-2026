@@ -1,0 +1,41 @@
+// COFWD - Mailbox External Forwarding Without Local Copy
+// MITRE ATT&CK: T1114.003 (Email Collection: Email Forwarding Rule)
+// Tables: CloudAppEvents, EmailEvents
+// Severity: Medium-High
+// Status: L1 - Validated on synthetic data
+//
+// Hypothesis: When a mailbox forwarding rule sends a copy to an external domain
+// without keeping a local copy, the user may never notice their mail is being
+// exfiltrated. This is a common BEC/AiTM post-compromise action.
+//
+// Limitations: Requires CloudAppEvents logging for Exchange Online. Does not
+// detect Outlook client-side rules (Outlook desktop rules don't appear in
+// CloudAppEvents). The external domain list must be maintained.
+
+let InternalDomains = dynamic(["example.com", "example.org"]); // Replace with your domains
+CloudAppEvents
+| where Timestamp > ago(24h)
+| where ActionType in ("Set-Mailbox", "New-InboxRule", "Set-InboxRule")
+| where RawEventData has "ForwardTo" or RawEventData has "ForwardingSmtpAddress" or RawEventData has "RedirectTo"
+| extend
+    ForwardTarget = extract(@"(?i)(ForwardTo|ForwardingSmtpAddress|RedirectTo)[:\s""]*([^"";\s,]+@[^"";\s,]+)", 2, tostring(RawEventData)),
+    DeliverToMailboxAndForward = tobool(extract(@"DeliverToMailboxAndForward[:\s""]*(\w+)", 1, tostring(RawEventData)))
+| where isnotempty(ForwardTarget)
+| extend ForwardDomain = tostring(split(ForwardTarget, "@")[1])
+| where not(ForwardDomain in~ (InternalDomains))
+| where DeliverToMailboxAndForward == false or isnull(DeliverToMailboxAndForward)
+| project
+    Timestamp,
+    AccountObjectId,
+    AccountDisplayName,
+    ActionType,
+    ForwardTarget,
+    ForwardDomain,
+    DeliverToMailboxAndForward,
+    IPAddress,
+    UserAgent
+| extend
+    AlertSeverity = "Medium",
+    MitreTechnique = "T1114.003",
+    MitreTactic = "Collection",
+    DetectionName = "COFWD - External Forwarding Without Local Copy"

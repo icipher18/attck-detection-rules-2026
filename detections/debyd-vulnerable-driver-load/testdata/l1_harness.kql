@@ -1,0 +1,62 @@
+// L1 Test Harness - DEBYD Vulnerable Driver Load via sc.exe
+// Run on ADX free cluster: https://dataexplorer.azure.com/clusters/help
+
+let NonStandardPaths = dynamic([
+    "\\Users\\", "\\Temp\\", "\\Downloads\\", "\\Desktop\\",
+    "\\AppData\\", "\\ProgramData\\", "\\Public\\"
+]);
+let TestData = datatable(
+    Timestamp: datetime,
+    DeviceId: string,
+    DeviceName: string,
+    AccountName: string,
+    AccountDomain: string,
+    FileName: string,
+    ProcessCommandLine: string,
+    InitiatingProcessFileName: string,
+    InitiatingProcessCommandLine: string,
+    FolderPath: string
+) [
+    // TRUE POSITIVE: BYOVD from Downloads
+    datetime(2024-12-01T10:00:00Z), "device-001", "LAB-WS01", "admin_user", "LAB",
+    "sc.exe", "sc.exe create VulnDrv type= kernel binPath= C:\\Users\\admin_user\\Downloads\\vuln.sys",
+    "cmd.exe", "cmd.exe /c sc.exe create VulnDrv type= kernel binPath= C:\\Users\\admin_user\\Downloads\\vuln.sys",
+    "C:\\Windows\\System32\\sc.exe",
+
+    // TRUE POSITIVE: BYOVD from Temp
+    datetime(2024-12-01T10:05:00Z), "device-002", "LAB-WS02", "attacker", "LAB",
+    "sc.exe", "sc.exe create EvilDrv type= kernel binPath= C:\\Windows\\Temp\\evil.sys",
+    "powershell.exe", "powershell.exe -c sc.exe create EvilDrv type= kernel binPath= C:\\Windows\\Temp\\evil.sys",
+    "C:\\Windows\\System32\\sc.exe",
+
+    // TRUE NEGATIVE: Legitimate driver in System32
+    datetime(2024-12-01T10:10:00Z), "device-003", "LAB-WS03", "SYSTEM", "NT AUTHORITY",
+    "sc.exe", "sc.exe create LegitDrv type= kernel binPath= C:\\Windows\\System32\\drivers\\legit.sys",
+    "services.exe", "services.exe",
+    "C:\\Windows\\System32\\sc.exe",
+
+    // TRUE NEGATIVE: sc.exe but not kernel type
+    datetime(2024-12-01T10:15:00Z), "device-004", "LAB-WS04", "admin_user", "LAB",
+    "sc.exe", "sc.exe create MySvc type= own binPath= C:\\Users\\admin_user\\Desktop\\svc.exe",
+    "cmd.exe", "cmd.exe",
+    "C:\\Windows\\System32\\sc.exe",
+
+    // TRUE NEGATIVE: Not sc.exe at all
+    datetime(2024-12-01T10:20:00Z), "device-005", "LAB-WS05", "user1", "LAB",
+    "driverquery.exe", "driverquery.exe /v",
+    "cmd.exe", "cmd.exe /c driverquery /v",
+    "C:\\Windows\\System32\\driverquery.exe"
+];
+// Run detection logic
+TestData
+| where FileName =~ "sc.exe"
+| where ProcessCommandLine has "create" and ProcessCommandLine has "kernel"
+| where ProcessCommandLine has_any (NonStandardPaths)
+| project
+    Timestamp,
+    DeviceId,
+    DeviceName,
+    AccountName,
+    ProcessCommandLine
+// Expected: 2 rows (device-001 Downloads, device-002 Temp)
+// device-003 is System32 (legitimate path), device-004 is not kernel type

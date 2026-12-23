@@ -1,0 +1,76 @@
+[
+  {
+    "_comment": "TRUE POSITIVE: admin-user creates key for different user",
+    "eventVersion": "1.08",
+    "eventTime": "2024-12-08T10:15:00Z",
+    "eventSource": "iam.amazonaws.com",
+    "eventName": "CreateAccessKey",
+    "awsRegion": "eu-west-2",
+    "sourceIPAddress": "203.0.113.50",
+    "userIdentity": {
+      "type": "IAMUser",
+      "arn": "arn:aws:iam::123456789012:user/admin-user",
+      "userName": "admin-user",
+      "accountId": "123456789012"
+    },
+    "requestParameters": {
+      "userName": "backdoor-svc"
+    },
+    "responseElements": {
+      "accessKey": {
+        "accessKeyId": "AKIAIOSFODNN7EXAMPLE",
+        "status": "Active",
+        "userName": "backdoor-svc"
+      }
+    }
+  },
+  {
+    "_comment": "TRUE NEGATIVE: user creates key for themselves (self-service)",
+    "eventVersion": "1.08",
+    "eventTime": "2024-12-08T10:20:00Z",
+    "eventSource": "iam.amazonaws.com",
+    "eventName": "CreateAccessKey",
+    "awsRegion": "eu-west-2",
+    "sourceIPAddress": "203.0.113.10",
+    "userIdentity": {
+      "type": "IAMUser",
+      "arn": "arn:aws:iam::123456789012:user/dev-user",
+      "userName": "dev-user",
+      "accountId": "123456789012"
+    },
+    "requestParameters": {
+      "userName": "dev-user"
+    },
+    "responseElements": {
+      "accessKey": {
+        "accessKeyId": "AKIAI44QH8DHBEXAMPLE",
+        "status": "Active",
+        "userName": "dev-user"
+      }
+    }
+  },
+  {
+    "_comment": "TRUE NEGATIVE: automation role creating key (assumed role, not IAMUser)",
+    "eventVersion": "1.08",
+    "eventTime": "2024-12-08T10:25:00Z",
+    "eventSource": "iam.amazonaws.com",
+    "eventName": "CreateAccessKey",
+    "awsRegion": "eu-west-2",
+    "sourceIPAddress": "203.0.113.20",
+    "userIdentity": {
+      "type": "AssumedRole",
+      "arn": "arn:aws:sts::123456789012:assumed-role/provisioning-role/session-1",
+      "accountId": "123456789012"
+    },
+    "requestParameters": {
+      "userName": "new-svc-account"
+    },
+    "responseElements": {
+      "accessKey": {
+        "accessKeyId": "AKIAI44QH8DHBFXAMPLE",
+        "status": "Active",
+        "userName": "new-svc-account"
+      }
+    }
+  }
+]

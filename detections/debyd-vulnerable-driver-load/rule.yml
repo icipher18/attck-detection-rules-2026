@@ -1,0 +1,44 @@
+title: Kernel Driver Load via sc.exe from Non-Standard Path (BYOVD)
+id: a1b2c3d4-1002-4000-8000-000000000002
+status: test
+level: high
+description: |
+    Detects sc.exe creating a kernel-mode service with the binary path pointing
+    to a non-standard location (Users, Temp, Downloads, Desktop, AppData,
+    ProgramData, Public). This is a common indicator of Bring Your Own
+    Vulnerable Driver (BYOVD) attacks where threat actors load a signed but
+    vulnerable driver to disable security tooling or escalate privileges.
+author: Ishaan Srivastava
+date: 2024/12/23
+modified: 2024/12/23
+references:
+    - https://attack.mitre.org/techniques/T1068/
+    - https://attack.mitre.org/techniques/T1562/001/
+    - https://www.loldrivers.io/
+tags:
+    - attack.privilege_escalation
+    - attack.defense_evasion
+    - attack.t1068
+    - attack.t1562.001
+logsource:
+    category: process_creation
+    product: windows
+detection:
+    selection_sc:
+        Image|endswith: '\sc.exe'
+        CommandLine|contains|all:
+            - 'create'
+            - 'kernel'
+    selection_path:
+        CommandLine|contains:
+            - '\Users\'
+            - '\Temp\'
+            - '\Downloads\'
+            - '\Desktop\'
+            - '\AppData\'
+            - '\ProgramData\'
+            - '\Public\'
+    condition: selection_sc and selection_path
+falsepositives:
+    - Legitimate driver installation by IT teams using non-standard deployment paths
+    - Security tool installations that temporarily stage drivers in user-writable directories

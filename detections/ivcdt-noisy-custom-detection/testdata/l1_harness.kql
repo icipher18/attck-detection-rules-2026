@@ -1,0 +1,157 @@
+// L1 Test Harness - IVCDT Noisy Custom Detection on Single Device
+// Run on ADX free cluster: https://dataexplorer.azure.com/clusters/help
+
+let LookbackWindow = 1h;
+let AlertThreshold = 10;
+let ConcentrationRatio = 0.7;
+let Now = datetime(2024-12-08T12:00:00Z);
+// Simulate AlertInfo with custom detection alerts
+let AlertInfo = datatable(
+    Timestamp: datetime,
+    AlertId: string,
+    Title: string,
+    DetectionSource: string,
+    Severity: string
+) [
+    // Rule "Suspicious Script Execution" - 12 alerts, all on one device (TP)
+    datetime(2024-12-08T11:05:00Z), "alert-001", "Suspicious Script Execution", "CustomDetection", "Medium",
+    datetime(2024-12-08T11:08:00Z), "alert-002", "Suspicious Script Execution", "CustomDetection", "Medium",
+    datetime(2024-12-08T11:11:00Z), "alert-003", "Suspicious Script Execution", "CustomDetection", "Medium",
+    datetime(2024-12-08T11:14:00Z), "alert-004", "Suspicious Script Execution", "CustomDetection", "Medium",
+    datetime(2024-12-08T11:17:00Z), "alert-005", "Suspicious Script Execution", "CustomDetection", "Medium",
+    datetime(2024-12-08T11:20:00Z), "alert-006", "Suspicious Script Execution", "CustomDetection", "Medium",
+    datetime(2024-12-08T11:23:00Z), "alert-007", "Suspicious Script Execution", "CustomDetection", "Medium",
+    datetime(2024-12-08T11:26:00Z), "alert-008", "Suspicious Script Execution", "CustomDetection", "Medium",
+    datetime(2024-12-08T11:29:00Z), "alert-009", "Suspicious Script Execution", "CustomDetection", "Medium",
+    datetime(2024-12-08T11:32:00Z), "alert-010", "Suspicious Script Execution", "CustomDetection", "Medium",
+    datetime(2024-12-08T11:35:00Z), "alert-011", "Suspicious Script Execution", "CustomDetection", "Medium",
+    datetime(2024-12-08T11:38:00Z), "alert-012", "Suspicious Script Execution", "CustomDetection", "Medium",
+
+    // Rule "Unusual Registry Modification" - 15 alerts spread across 10 devices (TN)
+    datetime(2024-12-08T11:05:00Z), "alert-101", "Unusual Registry Modification", "CustomDetection", "Low",
+    datetime(2024-12-08T11:08:00Z), "alert-102", "Unusual Registry Modification", "CustomDetection", "Low",
+    datetime(2024-12-08T11:11:00Z), "alert-103", "Unusual Registry Modification", "CustomDetection", "Low",
+    datetime(2024-12-08T11:14:00Z), "alert-104", "Unusual Registry Modification", "CustomDetection", "Low",
+    datetime(2024-12-08T11:17:00Z), "alert-105", "Unusual Registry Modification", "CustomDetection", "Low",
+    datetime(2024-12-08T11:20:00Z), "alert-106", "Unusual Registry Modification", "CustomDetection", "Low",
+    datetime(2024-12-08T11:23:00Z), "alert-107", "Unusual Registry Modification", "CustomDetection", "Low",
+    datetime(2024-12-08T11:26:00Z), "alert-108", "Unusual Registry Modification", "CustomDetection", "Low",
+    datetime(2024-12-08T11:29:00Z), "alert-109", "Unusual Registry Modification", "CustomDetection", "Low",
+    datetime(2024-12-08T11:32:00Z), "alert-110", "Unusual Registry Modification", "CustomDetection", "Low",
+    datetime(2024-12-08T11:35:00Z), "alert-111", "Unusual Registry Modification", "CustomDetection", "Low",
+    datetime(2024-12-08T11:38:00Z), "alert-112", "Unusual Registry Modification", "CustomDetection", "Low",
+    datetime(2024-12-08T11:41:00Z), "alert-113", "Unusual Registry Modification", "CustomDetection", "Low",
+    datetime(2024-12-08T11:44:00Z), "alert-114", "Unusual Registry Modification", "CustomDetection", "Low",
+    datetime(2024-12-08T11:47:00Z), "alert-115", "Unusual Registry Modification", "CustomDetection", "Low",
+
+    // Rule "Built-in Defender Rule" - 11 alerts on one device but NOT custom (TN)
+    datetime(2024-12-08T11:10:00Z), "alert-201", "Suspicious PowerShell", "WindowsDefenderAtp", "High",
+    datetime(2024-12-08T11:13:00Z), "alert-202", "Suspicious PowerShell", "WindowsDefenderAtp", "High",
+    datetime(2024-12-08T11:16:00Z), "alert-203", "Suspicious PowerShell", "WindowsDefenderAtp", "High",
+    datetime(2024-12-08T11:19:00Z), "alert-204", "Suspicious PowerShell", "WindowsDefenderAtp", "High",
+    datetime(2024-12-08T11:22:00Z), "alert-205", "Suspicious PowerShell", "WindowsDefenderAtp", "High",
+    datetime(2024-12-08T11:25:00Z), "alert-206", "Suspicious PowerShell", "WindowsDefenderAtp", "High",
+    datetime(2024-12-08T11:28:00Z), "alert-207", "Suspicious PowerShell", "WindowsDefenderAtp", "High",
+    datetime(2024-12-08T11:31:00Z), "alert-208", "Suspicious PowerShell", "WindowsDefenderAtp", "High",
+    datetime(2024-12-08T11:34:00Z), "alert-209", "Suspicious PowerShell", "WindowsDefenderAtp", "High",
+    datetime(2024-12-08T11:37:00Z), "alert-210", "Suspicious PowerShell", "WindowsDefenderAtp", "High",
+    datetime(2024-12-08T11:40:00Z), "alert-211", "Suspicious PowerShell", "WindowsDefenderAtp", "High",
+
+    // Rule "Low volume custom rule" - 3 alerts on one device, below threshold (TN)
+    datetime(2024-12-08T11:10:00Z), "alert-301", "Rare Process Launch", "CustomDetection", "Low",
+    datetime(2024-12-08T11:20:00Z), "alert-302", "Rare Process Launch", "CustomDetection", "Low",
+    datetime(2024-12-08T11:30:00Z), "alert-303", "Rare Process Launch", "CustomDetection", "Low"
+];
+// Simulate AlertEvidence with device associations
+let AlertEvidence = datatable(
+    Timestamp: datetime,
+    AlertId: string,
+    EntityType: string,
+    DeviceId: string,
+    DeviceName: string
+) [
+    // "Suspicious Script Execution" - all 12 on device-AAA (concentrated = TP)
+    datetime(2024-12-08T11:05:00Z), "alert-001", "Machine", "device-AAA", "WORKSTATION-01",
+    datetime(2024-12-08T11:08:00Z), "alert-002", "Machine", "device-AAA", "WORKSTATION-01",
+    datetime(2024-12-08T11:11:00Z), "alert-003", "Machine", "device-AAA", "WORKSTATION-01",
+    datetime(2024-12-08T11:14:00Z), "alert-004", "Machine", "device-AAA", "WORKSTATION-01",
+    datetime(2024-12-08T11:17:00Z), "alert-005", "Machine", "device-AAA", "WORKSTATION-01",
+    datetime(2024-12-08T11:20:00Z), "alert-006", "Machine", "device-AAA", "WORKSTATION-01",
+    datetime(2024-12-08T11:23:00Z), "alert-007", "Machine", "device-AAA", "WORKSTATION-01",
+    datetime(2024-12-08T11:26:00Z), "alert-008", "Machine", "device-AAA", "WORKSTATION-01",
+    datetime(2024-12-08T11:29:00Z), "alert-009", "Machine", "device-AAA", "WORKSTATION-01",
+    datetime(2024-12-08T11:32:00Z), "alert-010", "Machine", "device-AAA", "WORKSTATION-01",
+    datetime(2024-12-08T11:35:00Z), "alert-011", "Machine", "device-AAA", "WORKSTATION-01",
+    datetime(2024-12-08T11:38:00Z), "alert-012", "Machine", "device-AAA", "WORKSTATION-01",
+
+    // "Unusual Registry Modification" - spread across 10 devices (not concentrated = TN)
+    datetime(2024-12-08T11:05:00Z), "alert-101", "Machine", "device-B01", "SERVER-01",
+    datetime(2024-12-08T11:08:00Z), "alert-102", "Machine", "device-B02", "SERVER-02",
+    datetime(2024-12-08T11:11:00Z), "alert-103", "Machine", "device-B03", "SERVER-03",
+    datetime(2024-12-08T11:14:00Z), "alert-104", "Machine", "device-B04", "SERVER-04",
+    datetime(2024-12-08T11:17:00Z), "alert-105", "Machine", "device-B05", "SERVER-05",
+    datetime(2024-12-08T11:20:00Z), "alert-106", "Machine", "device-B06", "SERVER-06",
+    datetime(2024-12-08T11:23:00Z), "alert-107", "Machine", "device-B07", "SERVER-07",
+    datetime(2024-12-08T11:26:00Z), "alert-108", "Machine", "device-B08", "SERVER-08",
+    datetime(2024-12-08T11:29:00Z), "alert-109", "Machine", "device-B09", "SERVER-09",
+    datetime(2024-12-08T11:32:00Z), "alert-110", "Machine", "device-B10", "SERVER-10",
+    datetime(2024-12-08T11:35:00Z), "alert-111", "Machine", "device-B01", "SERVER-01",
+    datetime(2024-12-08T11:38:00Z), "alert-112", "Machine", "device-B02", "SERVER-02",
+    datetime(2024-12-08T11:41:00Z), "alert-113", "Machine", "device-B03", "SERVER-03",
+    datetime(2024-12-08T11:44:00Z), "alert-114", "Machine", "device-B04", "SERVER-04",
+    datetime(2024-12-08T11:47:00Z), "alert-115", "Machine", "device-B05", "SERVER-05",
+
+    // "Built-in Defender Rule" - all on device-CCC but not CustomDetection (TN)
+    datetime(2024-12-08T11:10:00Z), "alert-201", "Machine", "device-CCC", "DC-01",
+    datetime(2024-12-08T11:13:00Z), "alert-202", "Machine", "device-CCC", "DC-01",
+    datetime(2024-12-08T11:16:00Z), "alert-203", "Machine", "device-CCC", "DC-01",
+    datetime(2024-12-08T11:19:00Z), "alert-204", "Machine", "device-CCC", "DC-01",
+    datetime(2024-12-08T11:22:00Z), "alert-205", "Machine", "device-CCC", "DC-01",
+    datetime(2024-12-08T11:25:00Z), "alert-206", "Machine", "device-CCC", "DC-01",
+    datetime(2024-12-08T11:28:00Z), "alert-207", "Machine", "device-CCC", "DC-01",
+    datetime(2024-12-08T11:31:00Z), "alert-208", "Machine", "device-CCC", "DC-01",
+    datetime(2024-12-08T11:34:00Z), "alert-209", "Machine", "device-CCC", "DC-01",
+    datetime(2024-12-08T11:37:00Z), "alert-210", "Machine", "device-CCC", "DC-01",
+    datetime(2024-12-08T11:40:00Z), "alert-211", "Machine", "device-CCC", "DC-01",
+
+    // "Rare Process Launch" - 3 alerts on device-DDD, below threshold (TN)
+    datetime(2024-12-08T11:10:00Z), "alert-301", "Machine", "device-DDD", "LAPTOP-01",
+    datetime(2024-12-08T11:20:00Z), "alert-302", "Machine", "device-DDD", "LAPTOP-01",
+    datetime(2024-12-08T11:30:00Z), "alert-303", "Machine", "device-DDD", "LAPTOP-01"
+];
+// Step 1: Aggregate
+let RuleStats = AlertInfo
+| where DetectionSource == "CustomDetection"
+| join kind=inner (
+    AlertEvidence
+    | where EntityType == "Machine"
+    | distinct AlertId, DeviceId, DeviceName
+) on AlertId
+| summarize
+    TotalAlerts = dcount(AlertId),
+    UniqueDevices = dcount(DeviceId),
+    Devices = make_set(DeviceId)
+    by Title, DetectionSource;
+// Step 2: Get per-device counts for concentration check
+let DeviceCounts = AlertInfo
+| where DetectionSource == "CustomDetection"
+| join kind=inner (
+    AlertEvidence
+    | where EntityType == "Machine"
+    | distinct AlertId, DeviceId, DeviceName
+) on AlertId
+| summarize DeviceAlerts = dcount(AlertId) by Title, DeviceId, DeviceName;
+// Step 3: Find top device per rule and calculate concentration
+DeviceCounts
+| summarize TopDeviceAlerts = max(DeviceAlerts), arg_max(DeviceAlerts, DeviceId, DeviceName) by Title
+| join kind=inner RuleStats on Title
+| where TotalAlerts >= AlertThreshold
+| extend Concentration = round(todouble(TopDeviceAlerts) / todouble(TotalAlerts), 2)
+| where Concentration >= ConcentrationRatio
+| project Title, TotalAlerts, UniqueDevices, TopDevice = DeviceId, TopDeviceName = DeviceName, TopDeviceAlerts, Concentration
+// Expected: 1 row
+// "Suspicious Script Execution" - 12 alerts, 1 device, concentration 1.0
+// NOT expected:
+// "Unusual Registry Modification" - 15 alerts across 10 devices, low concentration
+// "Suspicious PowerShell" - not CustomDetection
+// "Rare Process Launch" - below AlertThreshold of 10

@@ -1,0 +1,31 @@
+// LMIMP - Impacket Loopback ADMIN$ Output Detection
+// MITRE ATT&CK: T1047 (Windows Management Instrumentation), T1021.002 (SMB/Windows Admin Shares)
+// Tables: DeviceProcessEvents
+// Severity: High
+// Status: L1 - Validated on synthetic data
+//
+// Hypothesis: Impacket's wmiexec/smbexec/atexec write command output to
+// \\127.0.0.1\ADMIN$\__<timestamp> by default. This loopback write to ADMIN$
+// is distinctive and rarely produced by legitimate tooling.
+//
+// Limitations: Only catches default Impacket output naming convention.
+// Attackers who customise the output path will evade this rule.
+
+DeviceProcessEvents
+| where Timestamp > ago(1h)
+| where ProcessCommandLine matches regex @"(?i)\\\\127\.0\.0\.1\\(ADMIN|[A-Z])\$\\__"
+| project
+    Timestamp,
+    DeviceId,
+    DeviceName,
+    AccountName,
+    AccountDomain,
+    InitiatingProcessFileName,
+    InitiatingProcessCommandLine,
+    ProcessCommandLine,
+    FolderPath
+| extend
+    AlertSeverity = "High",
+    MitreTechnique = "T1047,T1021.002",
+    MitreTactic = "Execution,LateralMovement",
+    DetectionName = "LMIMP - Impacket Loopback ADMIN$ Output"

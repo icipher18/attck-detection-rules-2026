@@ -1,0 +1,61 @@
+// L1 Test Harness - LMIMP Impacket Loopback ADMIN$ Output
+// Run on ADX free cluster: https://dataexplorer.azure.com/clusters/help
+// Creates synthetic DeviceProcessEvents rows and validates detection logic
+
+// Step 1: Create synthetic test data
+let TestData = datatable(
+    Timestamp: datetime,
+    DeviceId: string,
+    DeviceName: string,
+    AccountName: string,
+    AccountDomain: string,
+    InitiatingProcessFileName: string,
+    InitiatingProcessCommandLine: string,
+    ProcessCommandLine: string,
+    FolderPath: string
+) [
+    // TRUE POSITIVE: Classic wmiexec output path
+    datetime(2024-12-01T10:00:00Z), "device-001", "LAB-WS01", "admin_user", "LAB",
+    "cmd.exe", "cmd.exe /Q /c cd \\ 1> \\\\127.0.0.1\\ADMIN$\\__1701234567.89 2>&1",
+    "cmd.exe /Q /c cd \\ 1> \\\\127.0.0.1\\ADMIN$\\__1701234567.89 2>&1",
+    "C:\\Windows\\System32\\cmd.exe",
+
+    // TRUE POSITIVE: smbexec variant with C$ share
+    datetime(2024-12-01T10:05:00Z), "device-002", "LAB-WS02", "svc_account", "LAB",
+    "cmd.exe", "cmd.exe /Q /c whoami 1> \\\\127.0.0.1\\C$\\__1701234599.12 2>&1",
+    "cmd.exe /Q /c whoami 1> \\\\127.0.0.1\\C$\\__1701234599.12 2>&1",
+    "C:\\Windows\\System32\\cmd.exe",
+
+    // TRUE NEGATIVE: Normal admin share access (no __ prefix)
+    datetime(2024-12-01T10:10:00Z), "device-003", "LAB-WS03", "admin_user", "LAB",
+    "explorer.exe", "explorer.exe \\\\fileserver\\share\\docs",
+    "explorer.exe \\\\fileserver\\share\\docs",
+    "C:\\Windows\\explorer.exe",
+
+    // TRUE NEGATIVE: Loopback but not ADMIN$ pattern
+    datetime(2024-12-01T10:15:00Z), "device-004", "LAB-WS04", "user1", "LAB",
+    "cmd.exe", "cmd.exe /c dir \\\\127.0.0.1\\C$\\Windows",
+    "cmd.exe /c dir \\\\127.0.0.1\\C$\\Windows",
+    "C:\\Windows\\System32\\cmd.exe",
+
+    // TRUE NEGATIVE: Remote host ADMIN$ (not loopback)
+    datetime(2024-12-01T10:20:00Z), "device-005", "LAB-WS05", "admin_user", "LAB",
+    "cmd.exe", "cmd.exe /c copy file.txt \\\\192.168.1.50\\ADMIN$\\temp",
+    "cmd.exe /c copy file.txt \\\\192.168.1.50\\ADMIN$\\temp",
+    "C:\\Windows\\System32\\cmd.exe"
+];
+// Step 2: Run detection logic against test data
+TestData
+| where ProcessCommandLine matches regex @"(?i)\\\\127\.0\.0\.1\\(ADMIN|[A-Z])\$\\__"
+| project
+    Timestamp,
+    DeviceId,
+    DeviceName,
+    AccountName,
+    AccountDomain,
+    InitiatingProcessFileName,
+    InitiatingProcessCommandLine,
+    ProcessCommandLine,
+    FolderPath
+// Expected: 2 rows (device-001 wmiexec, device-002 smbexec)
+// If you see device-003/004/005, the regex is too broad

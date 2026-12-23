@@ -1,0 +1,43 @@
+// IASPI - Service Principal Sign-In from Unseen IP
+// MITRE ATT&CK: T1078.004 (Valid Accounts: Cloud Accounts), T1528 (Steal Application Access Token)
+// Tables: EntraIdSpnSignInEvents (AADSpnSignInEventsBeta in older schema)
+// Severity: Medium-High
+// Status: L1 - Validated on synthetic data
+//
+// Hypothesis: Service principals in production environments authenticate from a
+// small, stable set of IPs (the app servers, CI runners, or cloud NAT gateways).
+// A sign-in from a previously unseen IP after a 7+ day baseline indicates
+// potential credential theft (leaked client secret or certificate).
+//
+// Limitations: Requires 7+ days of baseline data for each service principal.
+// Auto-scaling environments that frequently add new NAT IPs will generate
+// false positives. IPv6 addresses may not be consistently logged.
+
+let BaselineWindow = 7d;
+let DetectionWindow = 1h;
+// Step 1: Build baseline of known IPs per service principal
+let BaselineIPs = EntraIdSpnSignInEvents
+| where Timestamp between (ago(BaselineWindow + DetectionWindow) .. ago(DetectionWindow))
+| where isnotempty(IPAddress)
+| summarize KnownIPs = make_set(IPAddress) by ServicePrincipalId, ServicePrincipalName;
+// Step 2: Check recent events against baseline
+EntraIdSpnSignInEvents
+| where Timestamp > ago(DetectionWindow)
+| where isnotempty(IPAddress)
+| join kind=leftouter BaselineIPs on ServicePrincipalId
+| where not(IPAddress in (KnownIPs)) or isnull(KnownIPs)
+| project
+    Timestamp,
+    ServicePrincipalId,
+    ServicePrincipalName,
+    IPAddress,
+    Country,
+    ResourceDisplayName,
+    ErrorCode,
+    KnownIPs
+| extend
+    IsNewPrincipal = isnull(KnownIPs),
+    AlertSeverity = "Medium",
+    MitreTechnique = "T1078.004,T1528",
+    MitreTactic = "InitialAccess,CredentialAccess",
+    DetectionName = "IASPI - Service Principal New IP"

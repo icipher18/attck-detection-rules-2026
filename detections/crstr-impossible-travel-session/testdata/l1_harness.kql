@@ -1,0 +1,63 @@
+// L1 Test Harness - CRSTR Cross-Country Session Reuse
+// Run on ADX free cluster: https://dataexplorer.azure.com/clusters/help
+
+let TestData = datatable(
+    Timestamp: datetime,
+    SessionId: string,
+    AccountUpn: string,
+    Country: string,
+    IPAddress: string,
+    UserAgent: string,
+    OSPlatform: string
+) [
+    // TRUE POSITIVE: Same session, different country + different fingerprint
+    datetime(2024-12-01T10:00:00Z), "sess-001", "victim@example.com", "GB",
+    "203.0.113.10", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/120.0", "Windows",
+
+    datetime(2024-12-01T10:30:00Z), "sess-001", "victim@example.com", "RU",
+    "203.0.113.50", "Mozilla/5.0 (X11; Linux x86_64) Firefox/121.0", "Linux",
+
+    // TRUE NEGATIVE: Same session, different country, SAME fingerprint (VPN hop)
+    datetime(2024-12-01T10:00:00Z), "sess-002", "vpnuser@example.com", "GB",
+    "203.0.113.20", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/120.0", "Windows",
+
+    datetime(2024-12-01T10:30:00Z), "sess-002", "vpnuser@example.com", "DE",
+    "203.0.113.60", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/120.0", "Windows",
+
+    // TRUE NEGATIVE: Same session, same country, different fingerprint (device switch at home)
+    datetime(2024-12-01T10:00:00Z), "sess-003", "homeuser@example.com", "GB",
+    "203.0.113.30", "Mozilla/5.0 (Windows NT 10.0) Chrome/120.0", "Windows",
+
+    datetime(2024-12-01T10:30:00Z), "sess-003", "homeuser@example.com", "GB",
+    "203.0.113.30", "Mozilla/5.0 (Macintosh) Safari/17.0", "macOS",
+
+    // TRUE NEGATIVE: Different sessions entirely
+    datetime(2024-12-01T10:00:00Z), "sess-004a", "normaluser@example.com", "GB",
+    "203.0.113.40", "Mozilla/5.0 Chrome/120.0", "Windows",
+
+    datetime(2024-12-01T10:30:00Z), "sess-004b", "normaluser@example.com", "US",
+    "203.0.113.70", "Mozilla/5.0 Firefox/121.0", "Linux"
+];
+// Run detection logic
+TestData
+| where isnotempty(SessionId)
+| extend ClientFingerprint = strcat(UserAgent, "|", OSPlatform)
+| summarize
+    Countries = make_set(Country),
+    Fingerprints = make_set(ClientFingerprint),
+    IPAddresses = make_set(IPAddress),
+    FirstSeen = min(Timestamp),
+    LastSeen = max(Timestamp),
+    EventCount = count()
+    by SessionId, AccountUpn
+| where array_length(Countries) >= 2
+| where array_length(Fingerprints) >= 2
+| project
+    SessionId,
+    AccountUpn,
+    Countries,
+    Fingerprints,
+    IPAddresses,
+    TimeSpanMinutes = datetime_diff('minute', LastSeen, FirstSeen)
+// Expected: 1 row (sess-001 victim@example.com, GB+RU, Chrome/Windows + Firefox/Linux)
+// sess-002 fails fingerprint gate, sess-003 fails country gate, sess-004 is different sessions
